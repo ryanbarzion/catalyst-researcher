@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from datetime import date
 
-_HEDGE = re.compile(r"\b(could|may|might|possibly|potentially|perhaps|likely to|is expected to|are expected to)\b", re.I)
+_HEDGE = re.compile(r"\b(could|may|might|possibly|potentially|perhaps|probably|likely to|likely|is expected to|are expected to)\b", re.I)
 _FILLER = [
     "remains to be seen",
     "situation remains fluid",

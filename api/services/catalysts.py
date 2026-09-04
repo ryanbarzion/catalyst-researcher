@@ -341,8 +341,9 @@ async def find_beneficiaries(job: Job, prediction: Prediction) -> Beneficiaries:
     note = None
     if len(companies) < 4:
         note = f"Only {len(companies)} US-listed matches found for this catalyst."
-    small_caps = sum(1 for c in companies if c.quote and c.quote.market_cap and c.quote.market_cap < 50e9)
-    if companies and small_caps == 0:
+    with_cap = [c for c in companies if c.quote and c.quote.market_cap]
+    small_caps = sum(1 for c in with_cap if c.quote.market_cap < 50e9)
+    if len(with_cap) >= 3 and small_caps == 0:
         note = (note + " " if note else "") + "All matches are large caps; the model did not find smaller pure plays."
     companies.sort(key=lambda c: (c.direction != "benefits", c.linkage != "direct", c.exposure_type != "pure_play"))
     return Beneficiaries(companies=companies, rejected=rejected, as_of=_now_iso(), model=active_model(), note=note)
@@ -360,7 +361,7 @@ def validate_candidates(candidates: list[CandidateDraft]) -> tuple[list[Company]
         replaced_from: str | None = None
 
         if match is None or match.exchange not in tickers.US_EXCHANGES or not tickers.name_matches(match, name):
-            alt = next((m for m in tickers.search(name, limit=5) if m.exchange in tickers.US_EXCHANGES and tickers.name_matches(m, name)), None) if name else None
+            alt = _search_by_name(name)
             if alt is not None:
                 if match is None or alt.ticker != symbol:
                     replaced_from = symbol or None
@@ -392,6 +393,31 @@ def validate_candidates(candidates: list[CandidateDraft]) -> tuple[list[Company]
             )
         )
     return companies, rejected
+
+
+_NAME_SUFFIXES = {"inc", "inc.", "corp", "corp.", "corporation", "co", "co.", "company", "plc", "ltd", "ltd.", "limited", "holdings", "holding", "group", "the", "llc", "sa", "nv", "ag", "se", "lp", "incorporated"}
+
+
+def _search_by_name(name: str):
+    """Find a US-listed match for a company name, trying progressively shorter forms."""
+    if not name.strip():
+        return None
+    words = [w for w in name.replace(",", " ").split() if w]
+    core = [w for w in words if w.lower() not in _NAME_SUFFIXES]
+    queries = [name.strip()]
+    if core and core != words:
+        queries.append(" ".join(core))
+    if len(core) > 2:
+        queries.append(" ".join(core[:2]))
+    seen: set[str] = set()
+    for query in queries:
+        if query.lower() in seen:
+            continue
+        seen.add(query.lower())
+        for m in tickers.search(query, limit=8):
+            if m.exchange in tickers.US_EXCHANGES and tickers.name_matches(m, name) and tickers.is_operating_company(m):
+                return m
+    return None
 
 
 def _title_case(name: str) -> str:

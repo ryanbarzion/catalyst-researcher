@@ -72,10 +72,6 @@ def test_lint_claim_handles_none():
     assert "claim is too short to be specific" in lint_claim(None)  # type: ignore[arg-type]
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="quality._HEDGE only matches 'likely to'; a bare 'likely' ('will likely close') is not flagged although the prompt forbids it",
-)
 def test_lint_claim_rejects_bare_likely():
     claim = "The Department of Defense will likely announce a multi-year interceptor award worth at least $5 billion by 2027-03-31."
     assert any("hedges" in v for v in lint_claim(claim))

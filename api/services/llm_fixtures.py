@@ -12,7 +12,11 @@ def _d(days: int) -> str:
 
 
 def _headline_ids(user_prompt: str, n: int) -> list[str]:
-    ids = re.findall(r"\[(H\d+)\]", user_prompt)
+    """Ids of headlines listed in the context block (line-start), not ids mentioned in instructions."""
+    ids = re.findall(r"^\s*\[(H\d+)\]", user_prompt, re.M)
+    if len(ids) < 3:
+        scrubbed = re.sub(r"cite ids like \[H\d+\]", "", user_prompt)
+        ids = re.findall(r"\[(H\d+)\]", scrubbed)
     return ids[:n] if ids else []
 
 
@@ -127,9 +131,11 @@ def _predictions(user_prompt: str) -> dict[str, Any]:
                 "signals": {
                     "confirmation": [
                         {"signal": "NSTA publishes the revised environmental statement decision", "where_to_check": "North Sea Transition Authority", "by_when": _d(45), "prob_if_observed_pct": 85},
+                        {"signal": "Energy secretary states in Parliament that consent will be granted this year", "where_to_check": "Hansard", "by_when": _d(50), "prob_if_observed_pct": 80},
                     ],
                     "invalidation": [
                         {"signal": "A judicial review application is accepted by the Court of Session", "where_to_check": "Scottish Courts and Tribunals", "by_when": _d(60), "prob_if_observed_pct": 35},
+                        {"signal": "The operator announces a further delay to the revised environmental submission", "where_to_check": "Shell plc press releases", "by_when": _d(40), "prob_if_observed_pct": 30},
                     ],
                 },
                 "search_terms": ["Jackdaw gas field", "North Sea approval", "NSTA consent"],
@@ -162,9 +168,11 @@ def _predictions(user_prompt: str) -> dict[str, Any]:
                 "signals": {
                     "confirmation": [
                         {"signal": "IMO working group publishes draft guidelines for nuclear merchant ships", "where_to_check": "IMO meeting summaries", "by_when": _d(150), "prob_if_observed_pct": 40},
+                        {"signal": "A classification society issues approval-in-principle for a nuclear container ship design", "where_to_check": "ABS or Lloyd's Register press releases", "by_when": _d(120), "prob_if_observed_pct": 45},
                     ],
                     "invalidation": [
                         {"signal": "The corridor study is paused or defunded", "where_to_check": "gCaptain and participant press releases", "by_when": _d(120), "prob_if_observed_pct": 8},
+                        {"signal": "A participating port authority withdraws from the corridor project", "where_to_check": "Port authority press releases", "by_when": _d(90), "prob_if_observed_pct": 12},
                     ],
                 },
                 "search_terms": ["nuclear container ship", "maritime nuclear propulsion", "shipping decarbonization"],
