@@ -5,7 +5,7 @@ colorFrom: red
 colorTo: red
 sdk: static
 pinned: false
-short_description: Forward-looking catalyst research with US-listed beneficiaries.
+short_description: Catalyst research with US-listed beneficiaries.
 license: mit
 ---
 
