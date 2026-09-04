@@ -304,8 +304,8 @@
       const wasDown = state.apiDown;
       state.apiDown = false;
       status.className = "api-status " + (health.status === "ok" ? "ok" : "warn");
-      meta.textContent = `${health.version || ""} · ${health.model || ""}${health.llm_mock ? " (mock)" : ""}`;
-      status.title = `API ${health.version} · model ${health.model} · ${health.sec_tickers?.count || 0} SEC tickers`;
+      meta.textContent = `${health.version || ""}${health.llm_mock ? " (mock)" : ""}`;
+      status.title = `API ${health.version} · ${health.sec_tickers?.count || 0} SEC tickers`;
       showBanner(null);
       if (health.db && health.db.persistent === false && !storageWorks()) {
         showBanner("This browser blocks site storage, so your watchlist cannot be saved here and will be lost when the server restarts. Use Export on the Watchlist page.", "warn");
@@ -544,7 +544,6 @@
       h("span", { title: failed.length ? `Failed: ${failed.join(", ")}` : "All feeds responded" }, h("span", { class: "v" }, `${ctx.feeds_ok ?? "—"}/${ctx.feeds_total ?? "—"}`), " feeds"),
       h("span", null, h("span", { class: "v" }, ctx.headlines_in_prompt ?? "—"), " in prompt"),
       h("span", null, "fetched ", h("span", { class: "v" }, fmt.time(ctx.fetched_at))),
-      run.model ? h("span", { class: "muted" }, run.model) : null,
       run.focus ? h("span", { class: "muted" }, `focus: ${run.focus}`) : null);
     const nodes = [strip];
     if (run.focus_note) nodes.push(h("div", { class: "alert" }, run.focus_note));
@@ -941,7 +940,7 @@
       h("h2", null, "Sources"),
       sourcesBlock(r),
       r.notes?.length ? h("details", { class: "disc section" }, h("summary", null, `${r.notes.length} server note${r.notes.length > 1 ? "s" : ""}`), h("div", { class: "body" }, h("ul", { class: "list small muted" }, r.notes.map((n) => h("li", null, n))))) : null,
-      h("p", { class: "note section" }, `Generated ${fmt.date(r.generated_at)} ${fmt.time(r.generated_at)} · ${r.model || ""}`));
+      h("p", { class: "note section" }, `Generated ${fmt.date(r.generated_at)} ${fmt.time(r.generated_at)}`));
   }
 
   function sourcesBlock(r) {
