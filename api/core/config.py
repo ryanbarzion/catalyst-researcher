@@ -39,7 +39,8 @@ class Settings:
     fallback_model: str = field(default_factory=lambda: os.getenv("FALLBACK_MODEL", "gpt-4o").strip() or "gpt-4o")
     base_url: str = field(default_factory=lambda: os.getenv("BASE_URL", "https://api.openai.com/v1").strip())
     llm_mock: bool = field(default_factory=lambda: _bool("LLM_MOCK", False))
-    llm_timeout_s: float = field(default_factory=lambda: float(os.getenv("LLM_TIMEOUT_S", "180")))
+    llm_timeout_s: float = field(default_factory=lambda: float(os.getenv("LLM_TIMEOUT_S", "300")))
+    reasoning_effort: str = field(default_factory=lambda: os.getenv("LLM_REASONING_EFFORT", "low").strip().lower())
     database_url: str = field(
         default_factory=lambda: os.getenv("DATABASE_URL", f"sqlite:///{PROJECT_ROOT / 'data' / 'catalyst.db'}").strip()
     )
@@ -51,7 +52,7 @@ class Settings:
     )
     api_token: str = field(default_factory=lambda: os.getenv("API_TOKEN", "").strip())
     max_jobs_per_day: int = field(default_factory=lambda: int(os.getenv("MAX_JOBS_PER_DAY", "80")))
-    job_timeout_s: int = field(default_factory=lambda: int(os.getenv("JOB_TIMEOUT_S", "420")))
+    job_timeout_s: int = field(default_factory=lambda: int(os.getenv("JOB_TIMEOUT_S", "900")))
     job_ttl_s: int = field(default_factory=lambda: int(os.getenv("JOB_TTL_S", "7200")))
     version: str = field(default_factory=_read_version)
     on_render: bool = field(default_factory=lambda: bool(os.getenv("RENDER")))

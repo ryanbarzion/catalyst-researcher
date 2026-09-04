@@ -77,7 +77,7 @@ async def run_research(job: Job, item_id: int, ticker: str, company_name: str, s
 
     prior, prior_reason = priced_in_prior(market_snapshot, news_volume)
 
-    job.progress("analyze", "Writing the note", "one call; usually 30-90s")
+    job.progress("analyze", "Writing the note", "one call; usually 1-3 minutes")
     system, user = build_research_messages(
         company_name=company_name or ticker,
         ticker=ticker,

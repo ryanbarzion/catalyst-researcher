@@ -239,7 +239,7 @@
     const card = h("div", { class: "card progress fade-in" });
     card.append(renderSteps(job, kind));
     const hint = h("div", { class: "hint" },
-      h("span", null, job?.status === "error" ? "" : "Model calls usually take 20–90 seconds. You can leave this page; the run keeps going."),
+      h("span", null, job?.status === "error" ? "" : "Model calls take one to three minutes. You can leave this page; the run keeps going."),
       onCancel ? h("button", { class: "link", type: "button", onclick: onCancel }, "Stop watching") : null);
     card.append(hint);
     return card;

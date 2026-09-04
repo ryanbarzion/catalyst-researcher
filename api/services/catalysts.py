@@ -33,7 +33,8 @@ from api.services.quality import lint_claim, lint_signal, lint_text, parse_iso_d
 logger = logging.getLogger(__name__)
 
 PREDICTION_COUNT = 4
-ASK_COUNT = 5
+ASK_COUNT = 4
+RETRY_BELOW = 2
 MIN_DEADLINE_DAYS = 14
 MAX_DEADLINE_DAYS = 365
 MAX_ADJUSTMENT_POINTS = 25
@@ -74,15 +75,17 @@ async def generate_predictions(job: Job, focus: str | None) -> tuple[list[Predic
     if ctx.headline_count == 0:
         raise RuntimeError("No headlines could be fetched, so there is no world context to reason from. Check the feed diagnostics at /catalysts/world-context.")
 
-    job.progress("predict", "Asking the model for predictions", "one call; usually 30-90s")
+    job.progress("predict", "Asking the model for predictions", "one call; usually 1-3 minutes")
     today = date.today()
     system, user = build_predict_messages(context_text, calendar.format_for_prompt(today), focus, ASK_COUNT, today)
     draft = await chat_json(system, user, PredictionsDraft, "predictions")
 
     job.progress("validate", "Checking claims, arithmetic, citations, and dates")
     predictions, dropped, violations = validate_predictions(draft, ctx, today)
-    if len(predictions) < 3 and violations:
-        job.note(f"{len(predictions)} passed; asking the model to fix {len(violations)} problems")
+    if violations:
+        logger.info("prediction validation: %d kept, %d dropped: %s", len(predictions), len(dropped), " || ".join(violations)[:2000])
+    if len(predictions) < RETRY_BELOW and violations:
+        job.note(f"{len(predictions)} passed; asking the model to fix {len(violations)} problems (another 1-3 minutes)")
         retry_user = user + RETRY_SUFFIX.format(violations="\n".join(f"- {v}" for v in violations[:12]))
         draft2 = await chat_json(system, retry_user, PredictionsDraft, "predictions")
         predictions2, dropped2, _ = validate_predictions(draft2, ctx, today)
@@ -315,7 +318,7 @@ def _best_overlap(claim: str, ctx: WorldContext) -> HeadlineOverlap | None:
 
 
 async def find_beneficiaries(job: Job, prediction: Prediction) -> Beneficiaries:
-    job.progress("candidates", "Asking the model for exposed companies", "one call; usually 20-60s")
+    job.progress("candidates", "Asking the model for exposed companies", "one call; usually 30-90s")
     system, user = build_candidates_messages(
         claim=prediction.claim,
         thesis=prediction.thesis,

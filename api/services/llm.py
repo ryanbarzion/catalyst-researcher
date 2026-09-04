@@ -84,7 +84,10 @@ def _build_payload(model: str, messages: list[dict[str, str]], response_format: 
     payload: dict[str, Any] = {"model": model, "messages": messages, "max_completion_tokens": MAX_COMPLETION_TOKENS}
     if response_format is not None:
         payload["response_format"] = response_format
-    if not _uses_reasoning_params(model):
+    if _uses_reasoning_params(model):
+        if settings.reasoning_effort in ("minimal", "low", "medium", "high"):
+            payload["reasoning_effort"] = settings.reasoning_effort
+    else:
         payload["temperature"] = 0.4
     return payload
 
@@ -139,7 +142,10 @@ async def _complete(messages: list[dict[str, str]], response_format: dict[str, A
             payload = _build_payload(model, messages, response_format)
             try:
                 status, body, data, request_id, latency = await _post(client, payload)
-            except (httpx.TimeoutException, httpx.TransportError) as exc:
+            except httpx.TimeoutException as exc:
+                # a generation that ran past the limit is not re-sent: it would take just as long again
+                raise LLMError(f"The model did not answer within {int(settings.llm_timeout_s)}s; try again or lower LLM_REASONING_EFFORT") from exc
+            except httpx.TransportError as exc:
                 if attempts >= 2:
                     raise LLMError(f"Model API unreachable ({exc.__class__.__name__}) after {attempts} attempts") from exc
                 await asyncio.sleep(backoff)

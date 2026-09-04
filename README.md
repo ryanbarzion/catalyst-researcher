@@ -85,6 +85,8 @@ py -3.14 scripts/build_space.py --upload
 | `OPENAI_API_KEY` | — | required unless `LLM_MOCK=1` |
 | `MODEL` | `gpt-5` | any OpenAI chat model with structured outputs |
 | `FALLBACK_MODEL` | `gpt-4o` | used only on `model_not_found` |
+| `LLM_REASONING_EFFORT` | `low` | sent for gpt-5 / o-series models; `medium` is noticeably slower |
+| `LLM_TIMEOUT_S` | `300` | per model call |
 | `BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible endpoint |
 | `LLM_MOCK` | `0` | `1` = fixtures instead of the model |
 | `DATABASE_URL` | `sqlite:///./data/catalyst.db` | Postgres URLs work as-is |
