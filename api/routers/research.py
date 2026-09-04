@@ -1,56 +1,47 @@
 import json
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from sqlmodel import Session
 
-from api.core.database import get_session
-from api.schemas.research import ResearchRequest, ResearchResponse
-from api.services.research import run_research
+from api.core.database import engine
+from api.core.jobs import DailyCapReached, Job, job_store
+from api.models.watchlist import WatchlistItem
+from api.schemas.jobs import JobAccepted
+from api.services import research
 
 router = APIRouter(prefix="/research", tags=["research"])
 
 
-@router.post("", response_model=ResearchResponse)
-async def post_research(body: ResearchRequest, session: Session = Depends(get_session)):
-    """Deep research on ticker + catalyst context. Optionally saves to idea if idea_id provided."""
-    try:
-        hypothesis = (body.hypothesis or "").strip()
-        sources = [str(s).strip() for s in body.sources if str(s).strip()]
+@router.post("/{item_id}", response_model=JobAccepted)
+async def run(item_id: int) -> JobAccepted:
+    with Session(engine) as session:
+        row = session.get(WatchlistItem, item_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Watchlist item not found")
+        ticker, company_name = row.ticker, row.company_name
+        try:
+            snapshot = json.loads(row.snapshot_json or "{}")
+        except ValueError:
+            snapshot = {}
 
-        idea = None
-        if body.idea_id is not None:
-            from api.models.idea import Idea
-
-            idea = session.get(Idea, body.idea_id)
-            if idea:
-                if not hypothesis:
-                    hypothesis = (idea.hypothesis or "").strip()
-                if not sources:
-                    raw_sources = (idea.sources or "").strip()
-                    if raw_sources:
-                        try:
-                            parsed = json.loads(raw_sources)
-                            if isinstance(parsed, list):
-                                sources = [str(s).strip() for s in parsed if str(s).strip()]
-                        except json.JSONDecodeError:
-                            if raw_sources.lower().startswith(("http://", "https://")):
-                                sources = [raw_sources]
-
-        report_md = await run_research(
-            ticker=body.ticker,
-            catalyst_context=body.catalyst_context,
-            hypothesis=hypothesis,
-            sources=sources,
-            theme_title=body.theme_title,
-            theme_headlines=body.theme_headlines,
-        )
-        if body.idea_id is not None:
-            if idea:
-                idea.report_md = report_md
-                session.add(idea)
+    async def work(job: Job) -> dict:
+        report = await research.run_research(job, item_id, ticker, company_name, snapshot)
+        job.progress("save", "Saving")
+        with Session(engine) as session:
+            row2 = session.get(WatchlistItem, item_id)
+            if row2 is not None:
+                row2.research_json = report.model_dump_json()
+                row2.research_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                row2.updated_at = row2.research_at
+                if report.catalyst_probability.revised_pct != report.catalyst_probability.carried_pct:
+                    row2.probability_pct = report.catalyst_probability.revised_pct
+                session.add(row2)
                 session.commit()
-        return ResearchResponse(report_md=report_md)
-    except ValueError as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Research failed: {e}")
+        return report.model_dump()
+
+    try:
+        job, reused = job_store.submit("research", work, key=str(item_id))
+    except DailyCapReached as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    return JobAccepted(job_id=job.id, kind=job.kind, reused=reused)

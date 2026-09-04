@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Catalyst Researcher</title>
+  <meta name="description" content="Forward-looking catalyst research with US-listed beneficiaries.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2317181c'/%3E%3Cpath d='M8 22 L13 13 L18 18 L24 9' fill='none' stroke='%23e0aa4a' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <script src="config.js" onerror="window.CATALYST_CONFIG = window.CATALYST_CONFIG || {}"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/catalysts">Catalyst Researcher</a>
+    <nav class="tabs" id="nav" aria-label="Primary">
+      <a class="tab" href="#/catalysts" data-route="catalysts">Catalysts</a>
+      <a class="tab" href="#/watchlist" data-route="watchlist">Watchlist <span class="count" id="nav-watch-count"></span></a>
+      <a class="tab" href="#/research" data-route="research">Research</a>
+    </nav>
+    <div class="topbar-right">
+      <span class="api-status" id="api-status" title="API status"><span class="dot"></span><span class="meta" id="api-meta">connecting</span></span>
+    </div>
+  </header>
+  <div id="banner" hidden></div>
+  <main id="view"></main>
+  <div id="drawer-root"></div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

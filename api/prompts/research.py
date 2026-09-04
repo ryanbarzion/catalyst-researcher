@@ -1,77 +1,92 @@
-"""Deep Research prompt."""
+"""Prompt for the company-on-catalyst research report."""
 
-RESEARCH_SYSTEM = """You are a catalyst-driven investment research assistant. Your role is RESEARCH ONLY.
-- Never output buy/sell instructions or specific trade recommendations.
-- Keep outputs analytical, evidence-based, and structured.
-- Explicitly analyze probability, market pricing, expected magnitude, and peer-relative advantage.
-- Always include confirmation and invalidation signals.
-- Label uncertainty explicitly.
-- Keep each section concise and avoid rambling.
-- Only cite real sources (URLs). If no sources, say "No sources available".
-- You are provided an input thesis and source list; use them explicitly and do not ignore them.
-- In the Sources section, reference the provided sources first, then add any additional sources if needed.
-- Output markdown only."""
+from __future__ import annotations
 
-RESEARCH_USER_TEMPLATE = """Ticker: {ticker}
-Catalyst context: {catalyst_context}
-Parent theme: {theme_title}
-Representative theme headlines:
-{theme_headlines}
-Input thesis (hypothesis): {hypothesis}
-Input sources:
-{sources}
+from datetime import date
 
-Produce a deep research report in markdown with these sections:
+RESEARCH_SYSTEM = """You are an equity research analyst writing a short, evidence-driven note on one company's exposure to one specific future event. Research only: never give buy/sell instructions, price targets, or position sizing. Do not speak to options-implied moves, intraday flows, or analyst estimate revisions; they are not in the evidence.
 
-1. **Ticker / Company / Industry**
-2. **Catalyst Summary and Timeline**
-3. **Probability Catalyst Occurs**
-   - Include probability range and assumptions.
-4. **Expected Magnitude of Reaction**
-   - Base/upside/downside pathways.
-5. **Why This Company Benefits More Than Peers**
-   - Exposure, contracts, operating leverage, execution edge.
-6. **Peer Comparison**
-   - Compare at least 2 relevant peers on catalyst sensitivity.
-7. **Valuation Reasoning**
-8. **Mispricing and Priced-In Evidence**
-9. **End-of-Line Risk**
-   - State whether attention appears overextended and why.
-10. **Confirmation Signals**
-11. **Invalidation Signals**
-12. **Manual Market Check Checklist**
-    - Has the stock price already moved significantly on this catalyst?
-    - Does options implied volatility appear elevated versus historical levels?
-    - Is social/news sentiment already saturated?
-    - Are analyst consensus estimates already reflecting this catalyst?
-13. **Sources**
-    - Include and reference the provided input sources.
+Inputs: the catalyst (claim, thesis, current probability), the company's market snapshot (delayed quotes; returns are close-to-close; "rel vs SPY" is the stock's return minus SPY's over the same window), a news-volume table, and evidence items with ids like [E7]. Cite evidence ids wherever you rely on a fact from them.
 
-Constraints:
-- Keep each section concise but complete.
-- Keep ticker rationale to one sentence each when listing peers.
-- Avoid trade instructions."""
+Sections:
+- summary: at most 3 sentences. What the event does to this company and how much of it the market already reflects.
+- catalyst_link: the exposed segment (as the company reports it), the mechanism to revenue/margin/multiple, materiality (low: <5% of earnings power plausibly affected; medium: 5-20%; high: >20%), and a rationale that says which numbers you are reasoning from.
+- what_must_happen: the ordered chain of events between now and a material P&L effect. Mark a step "done" only if an evidence id shows it; "pending" if scheduled or clearly ahead; "unknown" otherwise.
+- catalyst_probability: carried_pct is the estimate you were given. Set revised_pct equal to it unless the evidence here changes it by more than 5 points, in which case give revision_reason citing an evidence id; otherwise revision_reason is an empty string.
+- company_capture: the probability that, given the event occurs, this company sees a material effect (materiality medium or higher) within the time_to_impact window. Rationale in one or two sentences.
+- priced_in: verdict low/partial/high. You are given a rule-based prior computed from relative returns, volume, and news volume. Your rationale must quote at least two of the snapshot numbers (for example "rel 3m vs SPY +14.2%" and "share of headlines mentioning the catalyst 0.45"). If your verdict differs from the prior, explain why in disagrees_with_prior_because citing an evidence id; otherwise leave it empty.
+- key_dates: 3-6 dated events between today and the catalyst deadline that matter for this company (earnings dates only if you know them from evidence; otherwise use scheduled public events).
+- signals: 3-4 confirmation and 3-4 invalidation signals specific to this company or the event, each an observable event with where_to_check (agency, publisher, company channel, dataset), by_when (YYYY-MM-DD, on or before the deadline), and prob_if_observed_pct for the catalyst probability.
+- risks: 3-5 risks with severity and a mitigant (or "none" if there is no mitigant).
+
+No filler phrases. No generic statements that would be true of any company. Output JSON matching the schema exactly."""
+
+RESEARCH_USER = """Today: {today}
+
+Company: {company_name} ({ticker}), {sector_line}
+
+Catalyst claim: {claim}
+Catalyst thesis: {thesis}
+Resolution: {resolution}. Deadline: {deadline}. Current probability estimate: {estimate_pct}%.
+Why this company (from the beneficiaries step): segment "{segment}"; mechanism: {mechanism}; exposure: {exposure_type}; linkage: {linkage}; expected time to impact: {time_to_impact}.
+
+Market snapshot (delayed; as of {as_of}):
+{snapshot}
+
+Rule-based priced-in prior: {prior} ({prior_reason})
+
+News volume for "{company_name}" by week (count, of which mentioning catalyst terms):
+{news_volume}
+
+Evidence (cite by id):
+{evidence}
+
+Write the note."""
 
 
-def build_research_user_message(
+def build_research_messages(
+    *,
+    company_name: str,
     ticker: str,
-    catalyst_context: str,
-    hypothesis: str = "",
-    sources: list[str] | None = None,
-    theme_title: str = "",
-    theme_headlines: list[str] | None = None,
-) -> str:
-    formatted_sources = "\n".join(f"- {s}" for s in (sources or []) if str(s).strip())
-    if not formatted_sources:
-        formatted_sources = "- No sources available"
-    formatted_theme_headlines = "\n".join(f"- {h}" for h in (theme_headlines or []) if str(h).strip())
-    if not formatted_theme_headlines:
-        formatted_theme_headlines = "- No representative headlines provided"
-    return RESEARCH_USER_TEMPLATE.format(
+    sector_line: str,
+    claim: str,
+    thesis: str,
+    resolution: str,
+    deadline: str,
+    estimate_pct: int,
+    segment: str,
+    mechanism: str,
+    exposure_type: str,
+    linkage: str,
+    time_to_impact: str,
+    as_of: str,
+    snapshot_text: str,
+    prior: str,
+    prior_reason: str,
+    news_volume_text: str,
+    evidence_text: str,
+    today: date | None = None,
+) -> tuple[str, str]:
+    user = RESEARCH_USER.format(
+        today=(today or date.today()).isoformat(),
+        company_name=company_name,
         ticker=ticker,
-        catalyst_context=catalyst_context or "No specific context provided.",
-        theme_title=theme_title or "No explicit parent theme provided.",
-        theme_headlines=formatted_theme_headlines,
-        hypothesis=hypothesis or "No hypothesis provided.",
-        sources=formatted_sources,
+        sector_line=sector_line,
+        claim=claim,
+        thesis=thesis,
+        resolution=resolution,
+        deadline=deadline,
+        estimate_pct=estimate_pct,
+        segment=segment or "not specified",
+        mechanism=mechanism or "not specified",
+        exposure_type=exposure_type or "not specified",
+        linkage=linkage or "not specified",
+        time_to_impact=time_to_impact or "not specified",
+        as_of=as_of,
+        snapshot=snapshot_text,
+        prior=prior,
+        prior_reason=prior_reason,
+        news_volume=news_volume_text,
+        evidence=evidence_text,
     )
+    return RESEARCH_SYSTEM, user

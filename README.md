@@ -1,111 +1,104 @@
-# Catalyst Research AI System
+# Catalyst Researcher
 
-A research-only AI system for catalyst discovery and thesis development. It finds forward-looking catalysts, maps causal chains, highlights direct beneficiaries, and generates structured reports with confirmation/invalidation signals. **No trading, pricing, options-chain, or implied-probability engine.**
+Forward-looking catalyst research for one person's notebook. It reads the last 72 hours of news,
+asks a model for a handful of testable claims about the next 2–12 months, checks the model's
+work (arithmetic, citations, dates, wording), finds US-listed companies tied to each claim with
+verified tickers and delayed quotes, keeps a watchlist, and writes an evidence-driven research
+note per company. Research only: no buy/sell language anywhere.
 
-## Features
+## Screens
 
-- **Theme-First Catalyst Scanner**: Runs `RSS headlines -> theme clustering -> idea generation` (up to 5 ideas)
-- **Evidence-Based Scoring**: Score lines include explicit evidence context (saturation, momentum, domain diversity, milestone clarity)
-- **Source Provenance**: Domain transparency, credibility context, and multi-domain confirmation in UI
-- **Ticker Selection Quality**: Per-company rationale, direct exposure notes, and peer-relative justification
-- **Deep Research Reports**: Structured report with probability/magnitude logic and manual market-check checklist
-- **Ideas Watchlist**: Store, filter, archive, bulk-archive, permanently delete, and open deep research quickly
-- **RSS Ingestion**: Configurable feeds for news/signal context
-- **Research-only**: No buy/sell instructions and no trade execution workflow
+- **Catalysts** — Generate four predictions. Each is a definite claim with a resolution rule and
+  deadline, a probability ledger (reference class → base rate → adjustments → estimate with a
+  range), evidence for and against cited to real headlines, and dated confirmation/invalidation
+  signals with the probability you would assign if each is observed. From a prediction, find
+  companies: the model proposes 8–10, the server keeps only NYSE/Nasdaq operating companies whose
+  ticker matches the company name, then attaches quotes.
+- **Watchlist** — One table: ticker, company, catalyst, deadline, probability, status, price,
+  day change. Click a row for the claim, thesis, mechanism, signals, notes, and a link to the
+  research note. Status is `watching`, `confirmed`, `invalidated`, or `archived`. Export/import
+  as JSON.
+- **Research** — For a watchlist item: quote, six-month returns relative to SPY, return since the
+  first cited headline, volume ratio, and recent news volume are gathered first; the model then
+  writes the note (link to earnings, what must happen, probability the company captures the
+  effect, whether it is priced in versus a data-driven prior, key dates, signals, risks). Every
+  claim in the note cites evidence ids that resolve to real articles.
 
-## Quick Start (Docker)
+## Architecture
 
-From the project root directory:
+```
+web/            static single-page app (index.html, styles.css, app.js, config.js); no build step
+api/
+  main.py       FastAPI app; serves web/ at /; optional X-API-Token auth
+  core/         config (env), database (SQLModel), jobs (background jobs with step progress)
+  services/     news (26 feeds + Google News), tickers (SEC directory), market (yfinance),
+                llm (OpenAI structured output + mock), catalysts (engine), research (engine),
+                quality (lint), guardrails, calendar
+  routers/      /catalysts /watchlist /research /jobs /health
+  prompts/      the two prompt files
+tests/          pytest; unit tests need no network, `-m live` tests do
+space/          Hugging Face Space (static) bundle; scripts/build_space.py assembles and uploads it
+```
+
+Long operations are jobs: `POST /catalysts/generate`, `POST /catalysts/runs/{run}/predictions/{id}/beneficiaries`,
+and `POST /research/{watchlist_id}` return a `job_id`; the UI polls `GET /jobs/{id}` and shows
+real step progress. Runs are stored server-side (`GET /catalysts/latest`), so a reload never
+loses results.
+
+## Run locally
 
 ```bash
-cp .env.example .env
-# Edit .env and set OPENAI_API_KEY
-docker compose up
+py -3.14 -m pip install -r requirements.txt
 ```
 
-- **API**: http://localhost:8000
-- **Dashboard**: http://localhost:8501
-
-## Local Run (No Docker)
-
-From the project root directory (`catalyst researcher - code`):
+Create `.env` (see `.env.example`). With `LLM_MOCK=1` the whole app runs without an OpenAI key,
+using canned model output but real news, tickers, and quotes.
 
 ```bash
-# Create and activate virtual environment
-python -m venv venv
-venv\Scripts\activate   # Windows
-# source venv/bin/activate  # Linux/Mac
-
-# Install dependencies and setup
-pip install -r requirements.txt
-cp .env.example .env
-# Edit .env and set OPENAI_API_KEY
+py -3.14 -m uvicorn api.main:app --port 8000 --reload
 ```
 
-**Terminal 1** (API) - run from project root:
-```bash
-uvicorn api.main:app --reload --host 0.0.0.0 --port 8001
-```
-
-**Terminal 2** (Dashboard) - run from project root:
-```bash
-streamlit run dashboard/app.py --server.port 8501
-```
-
-All paths are resolved relative to the project root, so make sure you run these commands from:
-```
-PS C:\Users\ryan\OneDrive\Desktop\personal projects\catalyst researcher\catalyst researcher - code>
-```
-
-## Environment Variables
-
-| Variable | Description |
-|----------|-------------|
-| `OPENAI_API_KEY` | Required. OpenAI API key |
-| `MODEL` | LLM model (default: gpt-4o) |
-| `BASE_URL` | Optional. OpenAI-compatible API base URL |
-| `RSS_FEEDS` | Comma-separated primary RSS feed URLs |
-| `RSS_FALLBACK_FEEDS` | Comma-separated fallback RSS feed URLs |
-| `API_BASE_URL` | Backend URL for dashboard (local default: http://localhost:8001) |
-| `DATABASE_URL` | SQLite path (default: sqlite:///./data/catalyst.db) |
-
-Default RSS feeds (recommended):
-
-- `https://feeds.bbci.co.uk/news/world/rss.xml`
-- `https://feeds.bbci.co.uk/news/business/rss.xml`
-- `https://www.cnbc.com/id/19854910/device/rss/rss.html`
-- `https://www.defensenews.com/arc/outboundfeeds/rss/?outputType=xml`
-- `https://www.defense.gov/DesktopModules/ArticleCS/RSS.ashx?ContentType=400&Site=945&max=10`
-- `https://gcaptain.com/feed/`
-
-Fallback feed (if primary sources are unavailable):
-
-- `https://www.aljazeera.com/xml/rss/all.xml`
-
-Validate feeds quickly:
+Open http://localhost:8000. Tests:
 
 ```bash
-python scripts/validate_rss.py
+py -3.14 -m pytest tests -m "not live" -q
 ```
 
-## API Endpoints
+## Deploy
 
-| Method | Path | Purpose |
-|--------|------|---------|
-| POST | `/scan` | Run Catalyst Scanner; returns theme clusters + ranked ideas |
-| POST | `/research` | Deep research on ticker + catalyst context |
-| POST | `/ideas` | Create idea in DB |
-| GET | `/ideas` | List ideas (filter by status, theme; sort by score) |
-| GET | `/health` | Health check |
+- **API + UI on Render**: builds from the root `Dockerfile`. Set `OPENAI_API_KEY`, `MODEL`
+  (default `gpt-5`; falls back to `gpt-4o` only if the key cannot use the configured model),
+  and `DATABASE_URL`. Render's disk is ephemeral: with the SQLite default the watchlist resets on
+  every deploy and `/health` reports `db.persistent: false`. Point `DATABASE_URL` at a free
+  Postgres (Neon or Supabase) to keep it. Optional: `API_TOKEN` to require a token on API calls,
+  `MAX_JOBS_PER_DAY` (default 80) as a spend guard.
+- **Space on Hugging Face**: a static copy of `web/` pointed at the Render API.
 
-## Success Criteria
+```bash
+py -3.14 scripts/build_space.py --upload
+```
 
-- [x] `docker compose up` runs api + dashboard
-- [x] Dashboard at localhost:8501
-- [x] "Run Scan" returns themes and ranked opportunities
-- [x] Score analysis includes evidence context and justifications
-- [x] Source provenance is visible per scan card
-- [x] Ideas saved and listed with filters/sort/archive/delete
-- [x] "Run Research" produces markdown report and saves to idea
-- [x] Navigation across Scanner / Watchlist / Deep Research is stable
-- [x] Outputs are structured, probability-focused, and research-only
+## Configuration
+
+| Variable | Default | Notes |
+|---|---|---|
+| `OPENAI_API_KEY` | — | required unless `LLM_MOCK=1` |
+| `MODEL` | `gpt-5` | any OpenAI chat model with structured outputs |
+| `FALLBACK_MODEL` | `gpt-4o` | used only on `model_not_found` |
+| `BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible endpoint |
+| `LLM_MOCK` | `0` | `1` = fixtures instead of the model |
+| `DATABASE_URL` | `sqlite:///./data/catalyst.db` | Postgres URLs work as-is |
+| `SEC_USER_AGENT` | contact string | SEC requires a contact in the User-Agent |
+| `API_TOKEN` | unset | when set, API calls need `X-API-Token` |
+| `MAX_JOBS_PER_DAY` | `80` | model runs per day |
+| `CORS_ORIGINS` | `*` | comma-separated |
+| `APP_VERSION` | `VERSION` file | shown in `/health` and the top bar |
+
+## Data sources
+
+- News: BBC, CNBC, NYT, Guardian, Al Jazeera, MarketWatch, Yahoo Finance, Defense News, DoD,
+  gCaptain, Fed, SEC, FDA, energy.gov, OilPrice, TechCrunch, Ars Technica, Google News sections
+  and a Reuters search feed. Feed list lives in `api/services/news.py`.
+- Tickers: SEC `company_tickers_exchange.json` (snapshot committed, refreshed weekly).
+- Quotes and history: Yahoo Finance via `yfinance`. Delayed. Labeled as such in the UI.
+- Research evidence: Google News RSS searches for the company and the catalyst.

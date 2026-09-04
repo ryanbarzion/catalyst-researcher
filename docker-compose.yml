@@ -1,8 +1,6 @@
 services:
   api:
-    build:
-      context: .
-      dockerfile: Dockerfile.api
+    build: .
     ports:
       - "8000:8000"
     env_file:
@@ -10,17 +8,4 @@ services:
     volumes:
       - ./data:/app/data
     environment:
-      - DATABASE_URL=sqlite:///./data/catalyst.db
-
-  dashboard:
-    build:
-      context: .
-      dockerfile: Dockerfile.dashboard
-    ports:
-      - "8501:8501"
-    env_file:
-      - .env
-    environment:
-      - API_BASE_URL=http://api:8000
-    depends_on:
-      - api
+      - DATABASE_URL=sqlite:////app/data/catalyst.db
