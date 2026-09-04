@@ -17,7 +17,9 @@ note per company. Research only: no buy/sell language anywhere.
 - **Watchlist** — One table: ticker, company, catalyst, deadline, probability, status, price,
   day change. Click a row for the claim, thesis, mechanism, signals, notes, and a link to the
   research note. Status is `watching`, `confirmed`, `invalidated`, or `archived`. Export/import
-  as JSON.
+  as JSON. Each browser gets its own list: the app generates an anonymous id, sends it as
+  `X-Owner`, and rows are scoped to it. The browser also keeps a copy of its list and puts it
+  back automatically if the server's database was reset (free hosting has no durable disk).
 - **Research** — For a watchlist item: quote, six-month returns relative to SPY, return since the
   first cited headline, volume ratio, and recent news volume are gathered first; the model then
   writes the note (link to earnings, what must happen, probability the company captures the
@@ -68,10 +70,11 @@ py -3.14 -m pytest tests -m "not live" -q
 
 - **API + UI on Render**: builds from the root `Dockerfile`. Set `OPENAI_API_KEY`, `MODEL`
   (default `gpt-5`; falls back to `gpt-4o` only if the key cannot use the configured model),
-  and `DATABASE_URL`. Render's disk is ephemeral: with the SQLite default the watchlist resets on
-  every deploy and `/health` reports `db.persistent: false`. Point `DATABASE_URL` at a free
-  Postgres (Neon or Supabase) to keep it. Optional: `API_TOKEN` to require a token on API calls,
-  `MAX_JOBS_PER_DAY` (default 50) as a spend guard.
+  and `DATABASE_URL`. Render's disk is ephemeral: with the SQLite default the server-side rows
+  reset on every deploy and `/health` reports `db.persistent: false`; the browser mirror restores
+  each visitor's own list on their next visit. Point `DATABASE_URL` at a Postgres (Neon or
+  Supabase) for server-side durability across devices. Optional: `API_TOKEN` to require a token on API calls,
+  `MAX_JOBS_PER_DAY` (default 120) as a spend guard.
 - **Space on Hugging Face**: a static copy of `web/` pointed at the Render API.
 
 ```bash
@@ -92,7 +95,7 @@ py -3.14 scripts/build_space.py --upload
 | `DATABASE_URL` | `sqlite:///./data/catalyst.db` | Postgres URLs work as-is |
 | `SEC_USER_AGENT` | contact string | SEC requires a contact in the User-Agent |
 | `API_TOKEN` | unset | when set, API calls need `X-API-Token` |
-| `MAX_JOBS_PER_DAY` | `50` | model runs per day, across all users |
+| `MAX_JOBS_PER_DAY` | `120` | model runs per day, across all users |
 | `CORS_ORIGINS` | `*` | comma-separated |
 | `APP_VERSION` | `VERSION` file | shown in `/health` and the top bar |
 

@@ -97,10 +97,152 @@
     constructor(status, message) { super(message); this.status = status; }
   }
 
+  let cachedOwner = null;
+  function storageWorks() {
+    try { localStorage.setItem("cr.probe", "1"); localStorage.removeItem("cr.probe"); return true; } catch { return false; }
+  }
+  function ownerId() {
+    /* One anonymous id per browser. Without site storage there is no way to keep an id, so no header is sent
+       and the server's shared "public" list is used, which at least stays consistent across reloads. */
+    if (cachedOwner !== null) return cachedOwner || null;
+    if (!storageWorks()) { cachedOwner = ""; return null; }
+    let id = store.get("cr.owner");
+    if (!id || !/^[A-Za-z0-9_-]{8,64}$/.test(id)) {
+      id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : `o${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+      store.set("cr.owner", id);
+    }
+    cachedOwner = id;
+    return id;
+  }
+
   function tokenHeader() {
     const token = store.get("cr.token");
-    return token ? { "X-API-Token": token } : {};
+    const headers = {};
+    const owner = ownerId();
+    if (owner) headers["X-Owner"] = owner;
+    if (token) headers["X-API-Token"] = token;
+    return headers;
   }
+
+  function safeUrl(url) {
+    return typeof url === "string" && /^https?:\/\//i.test(url) ? url : null;
+  }
+
+  // ------------------------------------------------------------ watchlist mirror (browser copy)
+  /* The server's free-tier disk can be wiped on redeploy. Each browser keeps a copy of its own list and
+     puts it back when the server has lost it. Rules: a plain read never shrinks the copy to nothing;
+     deletions are recorded so a stale copy cannot bring a row back; a restore happens only when the
+     server returns an empty list for this owner while the copy has rows. */
+  const MIRROR_KEY = "cr.mirror";
+  const DELETED_KEY = "cr.deleted";
+  const MIRROR_MAX = 100;
+  const itemKey = (i) => `${i.ticker}|${i.catalyst_title}`;
+  let syncing = null;
+
+  function slimItem(i, withResearch) {
+    return {
+      ticker: i.ticker, company_name: i.company_name, catalyst_title: i.catalyst_title, status: i.status,
+      probability_pct: i.probability_pct, resolution_deadline: i.resolution_deadline, notes: i.notes,
+      snapshot: i.snapshot, research: withResearch ? i.research : null, research_at: withResearch ? i.research_at : null,
+      created_at: i.created_at, updated_at: i.updated_at, last_price: i.last_price, last_change_pct: i.last_change_pct, last_quote_at: i.last_quote_at,
+    };
+  }
+
+  function writeMirror(items) {
+    /* Try the full copy, then progressively smaller ones so a storage quota never leaves a stale copy behind. */
+    const attempts = [
+      () => items.slice(0, MIRROR_MAX).map((i) => slimItem(i, true)),
+      () => items.slice(0, MIRROR_MAX).map((i) => slimItem(i, false)),
+      () => items.slice(0, 30).map((i) => slimItem(i, false)),
+    ];
+    for (const build of attempts) {
+      try { localStorage.setItem(MIRROR_KEY, JSON.stringify({ saved_at: new Date().toISOString(), items: build() })); state.mirrorOk = true; return true; } catch { /* try smaller */ }
+    }
+    state.mirrorOk = false;
+    return false;
+  }
+
+  function saveMirror(items) {
+    if (!Array.isArray(items) || !storageWorks()) return;
+    const current = store.get(MIRROR_KEY);
+    if (items.length === 0 && current?.items?.length) return; // never wipe the only copy on a plain read
+    writeMirror(items);
+  }
+
+  function tombstones() {
+    const raw = store.get(DELETED_KEY, {});
+    const cutoff = Date.now() - 30 * 86400000;
+    const live = {};
+    for (const [k, t] of Object.entries(raw || {})) if (t > cutoff) live[k] = t;
+    return live;
+  }
+
+  function markDeleted(item) {
+    const key = itemKey(item);
+    const dead = tombstones(); dead[key] = Date.now(); store.set(DELETED_KEY, dead);
+    const current = store.get(MIRROR_KEY);
+    if (current?.items) writeMirror(current.items.filter((i) => itemKey(i) !== key));
+  }
+
+  function applyList(items) {
+    state.watchlist = items;
+    state.watchKeys = new Set(items.filter((i) => i.status !== "archived").map(itemKey));
+    $("#nav-watch-count").textContent = String(items.filter((i) => i.status === "watching").length || "");
+    saveMirror(items);
+  }
+
+  async function fetchList() {
+    return api("/watchlist?status=all&quotes=false", { timeoutMs: 20000 });
+  }
+
+  async function restoreIfReset(items) {
+    /* items: the server's current list for this owner. Returns the list to use (possibly after a restore). */
+    const mirror = store.get(MIRROR_KEY);
+    if (items.length > 0 || !mirror?.items?.length) return items;
+    const dead = tombstones();
+    const candidates = mirror.items.filter((i) => i.ticker && i.catalyst_title && !dead[itemKey(i)]);
+    if (!candidates.length) return items;
+    try {
+      const res = await api("/watchlist/import", { method: "POST", body: { exported_at: mirror.saved_at || new Date().toISOString(), items: candidates }, timeoutMs: 30000 });
+      if (res?.added) toast(`Restored ${res.added} watchlist item${res.added > 1 ? "s" : ""} saved in this browser.`);
+      return await fetchList();
+    } catch (err) {
+      toast(`Could not restore the saved watchlist: ${err.message}`, "err");
+      return items;
+    }
+  }
+
+  async function adoptLegacyRows(items) {
+    /* First browser after the upgrade takes over rows that predate per-browser lists (one-time). */
+    if (items.length || store.get("cr.claimed") || !ownerId()) return items;
+    const mirror = store.get(MIRROR_KEY);
+    if (mirror?.items?.length) return items;
+    try {
+      const res = await api("/watchlist/claim", { method: "POST", timeoutMs: 20000 });
+      store.set("cr.claimed", true);
+      if (res?.claimed) { toast(`Adopted ${res.claimed} existing watchlist item${res.claimed > 1 ? "s" : ""}.`); return await fetchList(); }
+    } catch { /* optional */ }
+    return items;
+  }
+
+  async function syncWatchlist() {
+    /* Fetch the owner's list, restore it if the server lost it, and refresh the browser copy. */
+    if (state.apiDown) return null;
+    if (syncing) return syncing;
+    syncing = (async () => {
+      try {
+        let items = await fetchList();
+        items = await adoptLegacyRows(items);
+        items = await restoreIfReset(items);
+        applyList(items);
+        state.synced = true;
+        return items;
+      } catch { return null; } finally { syncing = null; }
+    })();
+    return syncing;
+  }
+
+  const refreshMirror = syncWatchlist;
 
   async function api(path, { method = "GET", body, timeoutMs = 20000 } = {}) {
     const ctrl = new AbortController();
@@ -143,6 +285,8 @@
     runLoaded: false,
     expanded: store.get("cr.expanded", null),
     watchlist: null,    // cached list for count + drawer
+    synced: false,      // a sync with the server completed this session
+    mirrorOk: true,     // the browser copy could be written
     watchFilter: store.get("cr.watchFilter", "watching"),
     watchQuery: "",
     watchKeys: new Set(), // "TICKER|title" already watched
@@ -163,13 +307,15 @@
       meta.textContent = `${health.version || ""} · ${health.model || ""}${health.llm_mock ? " (mock)" : ""}`;
       status.title = `API ${health.version} · model ${health.model} · ${health.sec_tickers?.count || 0} SEC tickers`;
       showBanner(null);
-      if (health.db && health.db.persistent === false) {
-        showBanner("This server stores the watchlist on temporary disk; it resets when the API redeploys. Set DATABASE_URL to a Postgres database to keep it, or use Export on the Watchlist page.", "warn");
+      if (health.db && health.db.persistent === false && !storageWorks()) {
+        showBanner("This browser blocks site storage, so your watchlist cannot be saved here and will be lost when the server restarts. Use Export on the Watchlist page.", "warn");
       }
       if (health.version && UI_BUILD !== "dev" && health.version !== "dev" && health.version !== UI_BUILD && !health.version.startsWith("0.0.0")) {
         meta.textContent += ` · UI ${UI_BUILD}`;
       }
-      if (wasDown && !silent) { toast("API is awake."); render(); }
+      if (wasDown || !state.synced) {
+        syncWatchlist().then(() => { if (wasDown) { toast("API is awake."); render(); } else if (route().name === "watchlist") render(); });
+      }
       return health;
     } catch (err) {
       state.apiDown = true;
@@ -411,7 +557,7 @@
   function sourceLink(src, label) {
     if (!src) return h("span", { class: "cite" }, label);
     const title = `${src.source || ""}${src.published ? " · " + fmt.rel(src.published) : ""}\n${src.title || ""}`;
-    return src.url ? h("a", { class: "cite", href: src.url, target: "_blank", rel: "noopener", title }, label) : h("span", { class: "cite", title }, label);
+    return safeUrl(src.url) ? h("a", { class: "cite", href: safeUrl(src.url), target: "_blank", rel: "noopener", title }, label) : h("span", { class: "cite", title }, label);
   }
 
   function evidenceList(points, sources, kind) {
@@ -469,7 +615,7 @@
     }
     if (p.sources?.length) {
       body.append(h("details", { class: "disc section" }, h("summary", null, `${p.sources.length} cited headline${p.sources.length > 1 ? "s" : ""}`),
-        h("div", { class: "body" }, h("ul", { class: "list small" }, p.sources.map((s) => h("li", null, h("span", { class: "mono muted" }, s.id + " "), s.url ? h("a", { href: s.url, target: "_blank", rel: "noopener" }, s.title) : s.title, h("span", { class: "muted" }, ` · ${s.source || ""} · ${fmt.rel(s.published)}`)))))));
+        h("div", { class: "body" }, h("ul", { class: "list small" }, p.sources.map((s) => h("li", null, h("span", { class: "mono muted" }, s.id + " "), safeUrl(s.url) ? h("a", { href: safeUrl(s.url), target: "_blank", rel: "noopener" }, s.title) : s.title, h("span", { class: "muted" }, ` · ${s.source || ""} · ${fmt.rel(s.published)}`)))))));
     }
     if (p.validation_notes?.length) {
       body.append(h("details", { class: "disc section" }, h("summary", null, `${p.validation_notes.length} server note${p.validation_notes.length > 1 ? "s" : ""}`), h("div", { class: "body" }, h("ul", { class: "list small muted" }, p.validation_notes.map((n) => h("li", null, n))))));
@@ -534,6 +680,7 @@
       const item = await api("/watchlist", { method: "POST", body });
       state.watchKeys.add(key);
       state.watchlist = null;
+      refreshMirror();
       return item;
     };
     watchBtn.addEventListener("click", async () => {
@@ -560,11 +707,7 @@
 
   async function ensureWatchKeys() {
     if (state.watchlist) return;
-    try {
-      state.watchlist = await api("/watchlist?status=all&quotes=false");
-      state.watchKeys = new Set(state.watchlist.filter((i) => i.status !== "archived").map((i) => `${i.ticker}|${i.catalyst_title}`));
-      $("#nav-watch-count").textContent = String(state.watchlist.filter((i) => i.status === "watching").length || "");
-    } catch { /* offline */ }
+    await refreshMirror();
   }
 
   // ------------------------------------------------------------ watchlist page
@@ -584,16 +727,19 @@
     view.replaceChildren(h("div", { class: "page fade-in" },
       pageHead("Watchlist", "Companies you are tracking against a specific catalyst. Click a row for the thesis, signals, notes, and research.", exportBtn),
       h("div", { class: "toolbar" }, chipsMount, h("span", { class: "grow" }), searchInput),
-      h("div", { class: "section card" }, tableMount)));
+      h("div", { class: "section card" }, tableMount),
+      h("p", { class: "note", style: "margin-top:10px" }, !storageWorks() ? "This browser blocks site storage; use Export to keep a copy." : state.mirrorOk ? "This list is yours alone. A copy is kept in this browser and put back automatically if the server resets." : "The browser copy could not be saved (storage full); use Export to keep a copy.")));
 
     let items = [];
     const load = async () => {
       tableMount.replaceChildren(h("div", { class: "pad muted small" }, "Loading…"));
       try {
         items = await api(`/watchlist?status=all`, { timeoutMs: 30000 });
-        state.watchlist = items;
-        state.watchKeys = new Set(items.filter((i) => i.status !== "archived").map((i) => `${i.ticker}|${i.catalyst_title}`));
-        $("#nav-watch-count").textContent = String(items.filter((i) => i.status === "watching").length || "");
+        if (items.length === 0 && store.get(MIRROR_KEY)?.items?.length) {
+          const restored = await syncWatchlist();
+          if (restored?.length) items = await api(`/watchlist?status=all`, { timeoutMs: 30000 });
+        }
+        applyList(items);
       } catch (err) {
         tableMount.replaceChildren(h("div", { class: "pad" }, errorBox(err, load)));
         return;
@@ -651,7 +797,7 @@
 
     const statusSel = h("select", { class: "select sm" }, ["watching", "confirmed", "invalidated", "archived"].map((s) => h("option", { value: s, selected: s === item.status }, s)));
     statusSel.addEventListener("change", async () => {
-      try { await api(`/watchlist/${item.id}`, { method: "PATCH", body: { status: statusSel.value } }); item.status = statusSel.value; toast(`Marked ${item.ticker} as ${statusSel.value}.`); onChange?.(); }
+      try { await api(`/watchlist/${item.id}`, { method: "PATCH", body: { status: statusSel.value } }); item.status = statusSel.value; toast(`Marked ${item.ticker} as ${statusSel.value}.`); onChange?.(); refreshMirror(); }
       catch (err) { toast(err.message, "err"); }
     });
 
@@ -661,7 +807,7 @@
     const saveNotes = async () => {
       if (notes.value === lastSaved) return;
       savedNote.textContent = "Saving…";
-      try { await api(`/watchlist/${item.id}`, { method: "PATCH", body: { notes: notes.value } }); lastSaved = notes.value; item.notes = notes.value; savedNote.textContent = `Saved ${fmt.time(new Date().toISOString())}`; }
+      try { await api(`/watchlist/${item.id}`, { method: "PATCH", body: { notes: notes.value } }); lastSaved = notes.value; item.notes = notes.value; savedNote.textContent = `Saved ${fmt.time(new Date().toISOString())}`; refreshMirror(); }
       catch (err) { savedNote.replaceChildren("Not saved — ", h("button", { class: "link", type: "button", onclick: saveNotes }, "retry")); }
     };
     notes.addEventListener("blur", saveNotes);
@@ -670,7 +816,7 @@
     let armed = false;
     deleteBtn.addEventListener("click", async () => {
       if (!armed) { armed = true; deleteBtn.textContent = "Delete — confirm"; setTimeout(() => { armed = false; deleteBtn.textContent = "Delete"; }, 4000); return; }
-      try { await api(`/watchlist/${item.id}`, { method: "DELETE" }); toast(`${item.ticker} removed.`); closeDrawer(); onChange?.(); }
+      try { await api(`/watchlist/${item.id}`, { method: "DELETE" }); markDeleted(item); toast(`${item.ticker} removed.`); closeDrawer(); onChange?.(); }
       catch (err) { toast(err.message, "err"); }
     });
 
@@ -695,7 +841,7 @@
         h("div", { class: "section" }, h("div", { class: "section-title" }, "Invalidation signals"), sig(p.signals?.invalidation)),
         research ? h("div", { class: "section" }, h("div", { class: "section-title" }, "Research"), h("p", null, research.summary || research.legacy_markdown?.slice(0, 400) || ""), h("p", { class: "small" }, h("a", { href: `#/research/${item.id}` }, "Open the full note →"))) : null,
         h("div", { class: "section" }, h("div", { class: "row spread" }, h("div", { class: "section-title" }, "Notes"), savedNote), notes),
-        p.sources?.length ? h("details", { class: "disc section" }, h("summary", null, `${p.sources.length} sources`), h("div", { class: "body" }, h("ul", { class: "list small" }, p.sources.map((s) => h("li", null, s.url ? h("a", { href: s.url, target: "_blank", rel: "noopener" }, s.title) : s.title, h("span", { class: "muted" }, ` · ${s.source || ""}`)))))) : null),
+        p.sources?.length ? h("details", { class: "disc section" }, h("summary", null, `${p.sources.length} sources`), h("div", { class: "body" }, h("ul", { class: "list small" }, p.sources.map((s) => h("li", null, safeUrl(s.url) ? h("a", { href: safeUrl(s.url), target: "_blank", rel: "noopener" }, s.title) : s.title, h("span", { class: "muted" }, ` · ${s.source || ""}`)))))) : null),
       h("div", { class: "drawer-foot" }, h("span", null, `added ${fmt.date(item.created_at)} · updated ${fmt.date(item.updated_at)}`), deleteBtn));
 
     root.replaceChildren(backdrop, drawer);
@@ -735,7 +881,7 @@
       runBtn.disabled = true; reportMount.classList.add("dim");
       startJob(`research.${id}`, "research", () => api(`/research/${id}`, { method: "POST" }), {
         mount: progressMount,
-        onDone: (result) => { item.research = result; item.research_at = result.generated_at; runBtn.disabled = false; runBtn.textContent = "Run again"; reportMount.classList.remove("dim"); progressMount.replaceChildren(); state.watchlist = null; paint(); toast("Research note ready."); },
+        onDone: (result) => { item.research = result; item.research_at = result.generated_at; runBtn.disabled = false; runBtn.textContent = "Run again"; reportMount.classList.remove("dim"); progressMount.replaceChildren(); state.watchlist = null; paint(); toast("Research note ready."); refreshMirror(); },
         onError: (err) => { runBtn.disabled = false; reportMount.classList.remove("dim"); progressMount.replaceChildren(errorBox(err, begin)); },
       });
     };
@@ -756,7 +902,7 @@
     const ch = s.change_pct;
     const cell = (k, v, sub) => h("div", { class: "cell" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v), sub ? h("div", { class: "s" }, sub) : null);
     const srcMap = new Map((r.sources || []).map((e) => [e.id, e]));
-    const cite = (ids) => (ids || []).map((id) => { const e = srcMap.get(id); return e ? h("a", { class: "cite", href: e.url || "#", target: "_blank", rel: "noopener", title: `${e.source || ""} · ${e.published ? fmt.rel(e.published) : ""}\n${e.title}` }, id) : null; });
+    const cite = (ids) => (ids || []).map((id) => { const e = srcMap.get(id); return e ? h("a", { class: "cite", href: safeUrl(e.url) || "#", target: "_blank", rel: "noopener", title: `${e.source || ""} · ${e.published ? fmt.rel(e.published) : ""}\n${e.title}` }, id) : null; });
     const sig = (list) => list?.length ? list.map((x) => h("div", { class: "sig" }, x.signal, h("div", { class: "meta" }, h("span", null, "check ", h("b", null, x.where_to_check)), h("span", null, "by ", h("b", null, fmt.date(x.by_when))), h("span", null, "if seen → ", h("b", null, `${x.prob_if_observed_pct}%`))))) : h("p", { class: "note" }, "None survived validation.");
 
     return h("div", { class: "report fade-in" },
@@ -804,7 +950,7 @@
     const citedIds = new Set([...(r.priced_in?.evidence_ids || []), ...(r.what_must_happen || []).flatMap((s) => s.evidence_ids || [])]);
     const cited = all.filter((e) => citedIds.has(e.id));
     const rest = all.filter((e) => !citedIds.has(e.id));
-    const item = (e) => h("li", null, h("span", { class: "mono muted" }, e.id + " "), e.url ? h("a", { href: e.url, target: "_blank", rel: "noopener" }, e.title) : e.title, h("span", { class: "muted" }, ` · ${e.source || ""} · ${e.published ? fmt.date(e.published) : "undated"}`));
+    const item = (e) => h("li", null, h("span", { class: "mono muted" }, e.id + " "), safeUrl(e.url) ? h("a", { href: safeUrl(e.url), target: "_blank", rel: "noopener" }, e.title) : e.title, h("span", { class: "muted" }, ` · ${e.source || ""} · ${e.published ? fmt.date(e.published) : "undated"}`));
     return h("div", null,
       cited.length ? h("ul", { class: "list small" }, cited.map(item)) : h("p", { class: "note" }, "The note did not cite specific items."),
       rest.length ? h("details", { class: "disc", style: "margin-top:10px" }, h("summary", null, `${rest.length} more item${rest.length > 1 ? "s" : ""} gathered (company and catalyst news, last 3–4 weeks)`), h("div", { class: "body" }, h("ul", { class: "list small" }, rest.map(item)))) : null);
@@ -812,6 +958,6 @@
 
   // ------------------------------------------------------------ boot
   window.addEventListener("hashchange", render);
-  checkHealth(true).then(() => { render(); ensureWatchKeys(); });
+  checkHealth(true).then(() => render());
   setInterval(() => { if (!state.apiDown) checkHealth(true); }, 120000);
 })();

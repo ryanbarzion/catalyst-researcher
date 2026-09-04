@@ -21,6 +21,7 @@ class WatchlistItem(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
     status: str = Field(default="watching", index=True)
+    owner_id: str = Field(default="public", index=True)  # anonymous per-browser id from the X-Owner header
 
     ticker: str = Field(index=True)
     company_name: str = ""

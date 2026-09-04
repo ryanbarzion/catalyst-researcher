@@ -41,8 +41,12 @@ simplicity) changed several decisions before implementation. What was actually b
   background after startup. Market data has a circuit breaker and a history fallback for quotes.
 - Space is `sdk: static` (no Docker). Render serves the same `web/` same-origin.
 - Optional `API_TOKEN` header auth; `CORS allow_credentials=False`.
-- Cut: count selector, theme toggle, `RSS_FEEDS*` env, `LLM_REASONING_EFFORT`, themes disclosure,
-  probability bars, closes series in research JSON, `/market` router.
+- Cut: count selector, theme toggle, `RSS_FEEDS*` env, themes disclosure, probability bars,
+  closes series in research JSON, `/market` router.
+- Added after launch (2026-09-03): per-browser watchlists. The SPA generates an anonymous owner
+  id, sends it as `X-Owner`, and rows carry `owner_id`. The SPA mirrors its list to localStorage
+  and re-imports rows the server has lost, so a free-tier disk reset does not lose a visitor's
+  list. `LLM_REASONING_EFFORT` came back with a default of `low` after gpt-5 timings.
 
 ---
 

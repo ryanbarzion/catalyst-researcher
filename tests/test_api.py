@@ -532,7 +532,7 @@ def test_export_contains_the_item(client):
 
 def test_import_skips_existing_rows(client):
     r = client.post("/watchlist/import", json=state["export"])
-    assert r.status_code == 201 and r.json() == {"added": 0}
+    assert r.status_code == 201 and r.json()["added"] == 0
 
 
 def test_delete_removes_the_item(client):
@@ -546,6 +546,6 @@ def test_delete_removes_the_item(client):
 
 def test_import_restores_deleted_rows(client):
     r = client.post("/watchlist/import", json=state["export"])
-    assert r.status_code == 201 and r.json() == {"added": 1}
+    assert r.status_code == 201 and r.json()["added"] == 1
     items = client.get("/watchlist", params={"status": "all", "quotes": "false"}).json()
     assert len(items) == 1 and items[0]["ticker"] == "LMT" and items[0]["research"]["joint_probability_pct"] == 28

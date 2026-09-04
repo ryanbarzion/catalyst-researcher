@@ -1,11 +1,12 @@
 import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session
 
 from api.core.database import engine
 from api.core.jobs import DailyCapReached, Job, job_store
+from api.core.owner import owner_id
 from api.models.watchlist import WatchlistItem
 from api.schemas.jobs import JobAccepted
 from api.services import research
@@ -14,10 +15,10 @@ router = APIRouter(prefix="/research", tags=["research"])
 
 
 @router.post("/{item_id}", response_model=JobAccepted)
-async def run(item_id: int) -> JobAccepted:
+async def run(item_id: int, owner: str = Depends(owner_id)) -> JobAccepted:
     with Session(engine) as session:
         row = session.get(WatchlistItem, item_id)
-        if row is None:
+        if row is None or row.owner_id != owner:
             raise HTTPException(status_code=404, detail="Watchlist item not found")
         ticker, company_name = row.ticker, row.company_name
         try:
