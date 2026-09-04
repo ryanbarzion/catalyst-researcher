@@ -71,7 +71,7 @@ py -3.14 -m pytest tests -m "not live" -q
   and `DATABASE_URL`. Render's disk is ephemeral: with the SQLite default the watchlist resets on
   every deploy and `/health` reports `db.persistent: false`. Point `DATABASE_URL` at a free
   Postgres (Neon or Supabase) to keep it. Optional: `API_TOKEN` to require a token on API calls,
-  `MAX_JOBS_PER_DAY` (default 80) as a spend guard.
+  `MAX_JOBS_PER_DAY` (default 50) as a spend guard.
 - **Space on Hugging Face**: a static copy of `web/` pointed at the Render API.
 
 ```bash
@@ -92,7 +92,7 @@ py -3.14 scripts/build_space.py --upload
 | `DATABASE_URL` | `sqlite:///./data/catalyst.db` | Postgres URLs work as-is |
 | `SEC_USER_AGENT` | contact string | SEC requires a contact in the User-Agent |
 | `API_TOKEN` | unset | when set, API calls need `X-API-Token` |
-| `MAX_JOBS_PER_DAY` | `80` | model runs per day |
+| `MAX_JOBS_PER_DAY` | `50` | model runs per day, across all users |
 | `CORS_ORIGINS` | `*` | comma-separated |
 | `APP_VERSION` | `VERSION` file | shown in `/health` and the top bar |
 

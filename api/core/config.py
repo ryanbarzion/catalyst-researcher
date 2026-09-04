@@ -51,7 +51,7 @@ class Settings:
         default_factory=lambda: os.getenv("SEC_USER_AGENT", "catalyst-researcher (contact: ryan@barzion.net)").strip()
     )
     api_token: str = field(default_factory=lambda: os.getenv("API_TOKEN", "").strip())
-    max_jobs_per_day: int = field(default_factory=lambda: int(os.getenv("MAX_JOBS_PER_DAY", "80")))
+    max_jobs_per_day: int = field(default_factory=lambda: int(os.getenv("MAX_JOBS_PER_DAY", "50")))
     job_timeout_s: int = field(default_factory=lambda: int(os.getenv("JOB_TIMEOUT_S", "900")))
     job_ttl_s: int = field(default_factory=lambda: int(os.getenv("JOB_TTL_S", "7200")))
     version: str = field(default_factory=_read_version)
