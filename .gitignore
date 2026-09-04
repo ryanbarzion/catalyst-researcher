@@ -212,3 +212,4 @@ space/dist/
 debug-*.log
 shots/
 .claude/
+live_check_last.json

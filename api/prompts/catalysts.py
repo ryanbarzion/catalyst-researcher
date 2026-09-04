@@ -55,7 +55,7 @@ def build_predict_messages(context_text: str, calendar_text: str, focus: str | N
     today = today or date.today()
     system = PREDICT_SYSTEM.format(
         today=today.isoformat(),
-        min_deadline=(today + timedelta(days=14)).isoformat(),
+        min_deadline=(today + timedelta(days=7)).isoformat(),
         max_deadline=(today + timedelta(days=365)).isoformat(),
     )
     user = PREDICT_USER.format(

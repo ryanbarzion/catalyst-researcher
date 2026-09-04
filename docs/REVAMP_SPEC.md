@@ -14,7 +14,7 @@ simplicity) changed several decisions before implementation. What was actually b
 - Probability ledger is enforced: base rate + adjustment points must equal the estimate within
   3 points (else recomputed and noted), at most 4 adjustments capped at ±25, a range that must
   contain the estimate; confidence is derived from range width.
-- Claims are linted for hedge words and filler; deadlines must fall 14 days–12 months out; a
+- Claims are linted for hedge words and filler; deadlines must fall 7 days–12 months out; a
   typed `resolution {type, source, threshold}` replaces the free-text criterion.
 - Evidence citations are checked for relevance (token overlap between the point and the
   cited headline); at least 2 supporting and 1 contrary point must survive.

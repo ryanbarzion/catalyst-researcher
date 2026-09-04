@@ -154,13 +154,13 @@ def test_filler_in_claim_is_fatal_but_filler_in_thesis_is_a_note(ctx):
     "days, expected",
     [
         (5, "sooner than"),
-        (13, "sooner than"),
+        (6, "sooner than"),
         (-1, "sooner than"),
         (366, "later than"),
         (400, "later than"),
     ],
 )
-def test_deadline_outside_14_to_365_days_is_dropped(ctx, days, expected):
+def test_deadline_outside_7_to_365_days_is_dropped(ctx, days, expected):
     draft, item = single(0)
     item.resolution_deadline = _d(days)
     kept, dropped, violations = validate_predictions(draft, ctx, TODAY)
